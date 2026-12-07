@@ -1,0 +1,41 @@
+name: "🔧 Internal task (Yalla team only)"
+description: "Work we have found ourselves: maintenance, refactoring, or fixes found by QA or code review."
+type: Task
+labels: [sla, internal]
+assignees:
+  - yalla-coop-sla
+  - ajluker
+body:
+  - type: dropdown
+    id: priority
+    attributes:
+      label: "Priority"
+      description: "Copied to the SLA board's Priority field."
+      options:
+        - Time Sensitive
+        - Urgent
+        - High
+        - Medium
+        - Low
+    validations:
+      required: false
+  - type: input
+    id: low-estimate
+    attributes:
+      label: "Low estimate (hours)"
+      description: "Numbers only. Copied to the SLA board."
+    validations:
+      required: false
+  - type: input
+    id: high-estimate
+    attributes:
+      label: "High estimate (hours)"
+      description: "Numbers only. Copied to the SLA board."
+    validations:
+      required: false
+  - type: textarea
+    id: details
+    attributes:
+      label: "What needs doing and why?"
+    validations:
+      required: true
