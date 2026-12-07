@@ -4,7 +4,8 @@ type: Task
 labels: [sla, question]
 assignees:
   - yalla-coop-sla
-  - ajluker
+  - AbdelhalimOJ
+  - ali-7
 body:
   - type: markdown
     attributes:
