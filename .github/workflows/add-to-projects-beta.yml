@@ -1,4 +1,4 @@
-name: Adds all new issues to project board
+name: Add new issues to the SLA board
 
 on:
   issues:
@@ -6,11 +6,98 @@ on:
       - opened
 
 jobs:
-  add-to-project:
-    name: Add issue to project
+  add-to-sla-board:
+    name: Add issue to the SLA board
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/add-to-project@v0.1.0
+      - name: Add issue to the SLA Project Board
+        id: add
+        uses: actions/add-to-project@v2.0.1
         with:
           project-url: https://github.com/orgs/yalla-coop/projects/47
           github-token: ${{ secrets.AUTO_PROJECT }}
+
+      - name: Copy priority and estimates from the issue form
+        if: steps.add.outputs.itemId != ''
+        uses: actions/github-script@v7
+        env:
+          ITEM_ID: ${{ steps.add.outputs.itemId }}
+          SLA_PROJECT: '47'
+        with:
+          github-token: ${{ secrets.AUTO_PROJECT }}
+          script: |
+            const body = context.payload.issue.body || '';
+
+            // Issue forms write each answer as "### <question>" followed by the answer.
+            const answer = (question) => {
+              const start = body.indexOf('### ' + question);
+              if (start === -1) return '';
+              const rest = body.slice(start + question.length + 4).split('\n').map(l => l.trim()).filter(Boolean);
+              const value = rest[0] || '';
+              return value === '_No response_' || value.startsWith('### ') ? '' : value;
+            };
+
+            // Form answers -> SLA board Priority options (matched ignoring emoji)
+            const PRIORITY = {
+              'Time Sensitive': 'Time Sensitive',
+              'Urgent': 'Urgent',
+              'High': 'High',
+              'Medium': 'Medium',
+              'Low': 'Low',
+              'Needed urgently (for a deadline or contract)': 'Time Sensitive',
+              'Needed soon': 'High',
+              'Nice to have': 'Medium',
+              'Future idea': 'Low',
+            };
+
+            const formPriority =
+              answer('How urgent is this?') ||
+              answer('How important is this to you?') ||
+              answer('Priority');
+            const lowEstimate = parseFloat(answer('Low estimate (hours)'));
+            const highEstimate = parseFloat(answer('High estimate (hours)'));
+
+            const { organization } = await github.graphql(`
+              query($org: String!, $n: Int!) {
+                organization(login: $org) {
+                  projectV2(number: $n) {
+                    id
+                    fields(first: 50) {
+                      nodes {
+                        ... on ProjectV2FieldCommon { id name }
+                        ... on ProjectV2SingleSelectField { options { id name } }
+                      }
+                    }
+                  }
+                }
+              }`, { org: context.repo.owner, n: Number(process.env.SLA_PROJECT) });
+
+            const project = organization.projectV2;
+            const field = (name) => project.fields.nodes.find(f => f && f.name === name);
+            const plain = (s) => s.replace(/[^\p{L}\p{N} ]/gu, '').trim().toLowerCase();
+
+            const setValue = (fieldId, value) => github.graphql(`
+              mutation($p: ID!, $i: ID!, $f: ID!, $v: ProjectV2FieldValue!) {
+                updateProjectV2ItemFieldValue(input: { projectId: $p, itemId: $i, fieldId: $f, value: $v }) {
+                  projectV2Item { id }
+                }
+              }`, { p: project.id, i: process.env.ITEM_ID, f: fieldId, v: value });
+
+            const target = PRIORITY[formPriority];
+            if (target) {
+              const priorityField = field('Priority');
+              const option = priorityField?.options.find(o => plain(o.name) === plain(target));
+              if (option) {
+                await setValue(priorityField.id, { singleSelectOptionId: option.id });
+                core.info(`Priority set to ${option.name}`);
+              } else {
+                core.warning(`No "${target}" option in the Priority field`);
+              }
+            }
+
+            for (const [name, value] of [['Low estimate (hours)', lowEstimate], ['High estimate (hours)', highEstimate]]) {
+              if (Number.isFinite(value) && field(name)) {
+                await setValue(field(name).id, { number: value });
+                core.info(`${name} set to ${value}`);
+              }
+            }
